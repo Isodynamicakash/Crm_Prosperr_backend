@@ -287,13 +287,7 @@ public class SqlService {
                     .map(x -> x.code() + ": " + x.detail()).reduce((a, c) -> a + "; " + c).orElse("");
             throw new DomainException("SQL_NOT_QUALIFIED", why);
         }
-        if (sn.smallException()) {
-            double limit = config.decimal("small_sql_share_limit", 0.20);
-            long[] counts = smallShare(sn.submittedBy());
-            if (new SmallShareGuard(limit).wouldExceed(counts[0], counts[1])) {
-                throw new DomainException("SMALL_SHARE_EXCEEDED", "This BDR's Small SQLs would exceed " + Math.round(limit * 100) + "% this month");
-            }
-        }
+        // The monthly cap on Small SQLs per BDR was removed: the manager's approval decides.
         saveCriteria(submissionId, r);
         UUID opp = pipeline.openOpportunity(sn.accountId(), actor.userId());
         jdbc.update("""
