@@ -33,6 +33,8 @@ public final class AccessPolicy {
                      ADD_STAKEHOLDER, LOG_ACTIVITY, UPDATE_ENGAGEMENT -> r == Role.BDR && bdrOn;
                 // M8-6: BDRs revive inactive accounts, including ones that never reached L1
                 case REACTIVATE -> r == Role.BDR && bdrOn;
+                // a BDR can park their own prospect (e.g. after an AE sent it back from L1)
+                case MOVE_INACTIVE -> r == Role.BDR && bdrOn;
                 default -> false;
             };
         }

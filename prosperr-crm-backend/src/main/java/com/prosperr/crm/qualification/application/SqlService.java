@@ -393,6 +393,37 @@ public class SqlService {
                 new MapSqlParameterSource().addValue("st", status).addValue("b", who).addValue("acc", accountId));
     }
 
+    // ------------------------------------------------------------------ AE hands an L1-stage deal back to the BDR
+
+    /**
+     * The L1 was rescheduled or turned out not to be an SQL: the AE sends the account back so the BDR can rebook the L1,
+     * resubmit the SQL or move it to inactive. Not possible once the deal reached L2.
+     */
+    @Transactional
+    public void returnToBdr(UUID accountId, String reason, Actor actor) {
+        guard.require(actor, Action.UPDATE_OPPORTUNITY, accountId);
+        if (reason == null || reason.isBlank()) throw new DomainException("RETURN_REASON_REQUIRED", "Say why it's going back to the BDR");
+        String why = reason.trim();
+        pipeline.returnOpportunity(accountId, "Returned to BDR: " + why, actor.userId());
+        accounts.setAeOwner(accountId, null);
+        accounts.leavePipeline(accountId);
+        List<Map<String, Object>> last = jdbc.queryForList(
+                "SELECT id, submitted_by AS bdr, qualifying_stakeholder_id AS stakeholder FROM crm.sql_submission"
+                        + " WHERE account_id = :a AND submitted_at IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
+                Map.of("a", accountId));
+        if (last.isEmpty()) return;
+        UUID sqlId = (UUID) last.get(0).get("id");
+        UUID bdr = (UUID) last.get(0).get("bdr");
+        jdbc.update("UPDATE crm.sql_submission SET status = 'RETURNED_TO_BDR', rejection_note = :n, validated_by = :by,"
+                        + " validated_at = :now, version = version + 1 WHERE id = :id",
+                new MapSqlParameterSource().addValue("n", why).addValue("by", actor.userId())
+                        .addValue("now", Db.ts(Instant.now(clock))).addValue("id", sqlId));
+        audit.record("sql_submission", sqlId, AuditApi.Action.UPDATE, "status", null, "RETURNED_TO_BDR", actor.userId());
+        tasks.create(new TaskApi.NewTask(accountId, (UUID) last.get(0).get("stakeholder"), null, null, TaskType.RESCHEDULE_MEETING,
+                "Returned by AE: " + why + " — rebook the L1, resubmit the SQL, or move to inactive", Instant.now(clock),
+                bdr, TaskSource.SYSTEM, null, actor.userId()));
+    }
+
     // ------------------------------------------------------------------ BRD SQL statuses follow the L1 meeting
 
     @EventListener

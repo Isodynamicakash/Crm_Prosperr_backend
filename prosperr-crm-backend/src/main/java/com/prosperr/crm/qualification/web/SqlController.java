@@ -33,6 +33,12 @@ public class SqlController {
         return sql.list(status, bdrId, accountId, current.get());
     }
 
+    public record ReturnToBdr(String reason) {}
+
+    /** AE sends an account at L1 or before back to the BDR. */
+    @PostMapping("/accounts/{id}/return-to-bdr")
+    public void returnToBdr(@PathVariable UUID id, @RequestBody ReturnToBdr r) { sql.returnToBdr(id, r.reason(), current.get()); }
+
     @GetMapping("/sql/{id}")
     public Map<String, Object> get(@PathVariable UUID id) { return sql.get(id, current.get()); }
 

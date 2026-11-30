@@ -18,6 +18,8 @@ public interface PipelineApi {
     Optional<UUID> opportunityId(UUID accountId);
     void setMeetingAe(UUID accountId, UUID aeId);
     void cancelOpenMeetings(UUID accountId);
+    /** Close the deal and take it out of the pipeline so the BDR can work the account again. Only at L1 or before. */
+    void returnOpportunity(UUID accountId, String note, UUID actor);
     /** Reactivation back to the last stage or to L1 (M8-7). */
     void setStage(UUID accountId, LifecycleStage target, UUID actor);
 }

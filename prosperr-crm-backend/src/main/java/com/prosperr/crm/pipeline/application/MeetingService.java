@@ -133,6 +133,21 @@ public class MeetingService implements PipelineApi {
 
     @Override
     @Transactional
+    public void returnOpportunity(UUID accountId, String note, UUID actor) {
+        UUID id = opportunityId(accountId).orElseThrow(() -> new DomainException("NO_OPPORTUNITY", "This account has no open deal"));
+        OpportunityService.Opp o = opportunities.load(id);
+        if (o.stage() != LifecycleStage.SQL && o.stage() != LifecycleStage.L1 && o.stage() != LifecycleStage.MULTITHREADING) {
+            throw new DomainException("RETURN_NOT_ALLOWED", "Only deals at L1 or before can go back to the BDR");
+        }
+        new com.prosperr.crm.shared.jdbc.DbSession(jdbc.getJdbcTemplate()).actAs(actor);
+        // kept for history, but no longer the account's deal: it stops counting in the pipeline
+        jdbc.update("UPDATE crm.opportunity SET is_primary = false, closed_at = now(), outcome_note = :n, version = version + 1 WHERE id = :id",
+                Map.of("n", note, "id", id));
+        cancelOpenMeetings(accountId);
+    }
+
+    @Override
+    @Transactional
     public void setStage(UUID accountId, LifecycleStage target, UUID actor) {
         opportunityId(accountId).ifPresent(id -> {
             OpportunityService.Opp o = opportunities.load(id);
