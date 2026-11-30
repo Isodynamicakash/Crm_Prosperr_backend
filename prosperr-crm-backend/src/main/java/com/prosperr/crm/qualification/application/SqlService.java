@@ -373,16 +373,24 @@ public class SqlService {
         return out;
     }
 
-    public List<Map<String, Object>> list(String status, UUID bdrId, Actor actor) {
+    public List<Map<String, Object>> list(String status, UUID bdrId, Actor actor) { return list(status, bdrId, null, actor); }
+
+    /** SQLs, newest first; includes why the manager rejected one, so the BDR can see it. */
+    public List<Map<String, Object>> list(String status, UUID bdrId, UUID accountId, Actor actor) {
         UUID who = actor.role() == Role.BDR ? actor.userId() : bdrId;
         return jdbc.queryForList("""
                 SELECT s.id, s.account_id AS "accountId", a.name AS "accountName", s.status, u.full_name AS "submittedBy",
                        s.submitted_at AS "submittedAt", s.size_bucket_code AS "sizeBucket", s.location_priority AS "locationPriority",
-                       s.is_small_exception AS "smallException", s.intent_rating AS "intentRating"
+                       s.is_small_exception AS "smallException", s.intent_rating AS "intentRating",
+                       rr.label AS "rejectionReason", s.rejection_note AS "rejectionNote",
+                       vu.full_name AS "validatedBy", s.validated_at AS "validatedAt"
                   FROM crm.sql_submission s JOIN crm.account a ON a.id = s.account_id JOIN crm.app_user u ON u.id = s.submitted_by
+                  LEFT JOIN crm.picklist_value rr ON rr.id = s.rejection_reason_id
+                  LEFT JOIN crm.app_user vu ON vu.id = s.validated_by
                  WHERE (CAST(:st AS text) IS NULL OR s.status = :st) AND (CAST(:b AS uuid) IS NULL OR s.submitted_by = :b)
+                   AND (CAST(:acc AS uuid) IS NULL OR s.account_id = :acc)
                  ORDER BY s.submitted_at DESC NULLS LAST LIMIT 500""",
-                new MapSqlParameterSource().addValue("st", status).addValue("b", who));
+                new MapSqlParameterSource().addValue("st", status).addValue("b", who).addValue("acc", accountId));
     }
 
     // ------------------------------------------------------------------ BRD SQL statuses follow the L1 meeting

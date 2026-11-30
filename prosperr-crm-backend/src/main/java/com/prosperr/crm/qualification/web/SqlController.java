@@ -28,8 +28,9 @@ public class SqlController {
     }
 
     @GetMapping("/sql")
-    public List<Map<String, Object>> list(@RequestParam(required = false) String status, @RequestParam(required = false) UUID bdrId) {
-        return sql.list(status, bdrId, current.get());
+    public List<Map<String, Object>> list(@RequestParam(required = false) String status, @RequestParam(required = false) UUID bdrId,
+                                          @RequestParam(required = false) UUID accountId) {
+        return sql.list(status, bdrId, accountId, current.get());
     }
 
     @GetMapping("/sql/{id}")
