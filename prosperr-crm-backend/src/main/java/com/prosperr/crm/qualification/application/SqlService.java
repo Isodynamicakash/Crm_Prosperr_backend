@@ -10,6 +10,7 @@ import com.prosperr.crm.pipeline.api.MeetingOutcomeRecorded;
 import com.prosperr.crm.pipeline.api.PipelineApi;
 import com.prosperr.crm.prospecting.api.TaskApi;
 import com.prosperr.crm.qualification.api.SqlRejected;
+import com.prosperr.crm.qualification.api.SqlReturnedToBdr;
 import com.prosperr.crm.qualification.api.SqlSubmitted;
 import com.prosperr.crm.qualification.api.SqlValidated;
 import com.prosperr.crm.qualification.domain.*;
@@ -419,6 +420,7 @@ public class SqlService {
                 new MapSqlParameterSource().addValue("n", why).addValue("by", actor.userId())
                         .addValue("now", Db.ts(Instant.now(clock))).addValue("id", sqlId));
         audit.record("sql_submission", sqlId, AuditApi.Action.UPDATE, "status", null, "RETURNED_TO_BDR", actor.userId());
+        events.publishEvent(new SqlReturnedToBdr(sqlId, accountId, bdr, actor.userId(), why));
         tasks.create(new TaskApi.NewTask(accountId, (UUID) last.get(0).get("stakeholder"), null, null, TaskType.RESCHEDULE_MEETING,
                 "Returned by AE: " + why + " — rebook the L1, resubmit the SQL, or move to inactive", Instant.now(clock),
                 bdr, TaskSource.SYSTEM, null, actor.userId()));

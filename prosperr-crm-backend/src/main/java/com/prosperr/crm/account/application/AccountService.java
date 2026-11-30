@@ -173,7 +173,8 @@ public class AccountService implements AccountApi, AccountGuard {
         Account a = entity(accountId);
         a.setVisibilityZone(Zone.PROSPECTING);
         a.setPipelineSince(null);
-        a.setLifecycleStage(LifecycleStage.PROSPECT);
+        // lifecycle_stage is read-only on the entity (normally kept in step by the opportunity trigger), so set it directly
+        jdbc.update("UPDATE crm.account SET lifecycle_stage = 'PROSPECT' WHERE id = :a", Map.of("a", accountId));
     }
 
     @Override
