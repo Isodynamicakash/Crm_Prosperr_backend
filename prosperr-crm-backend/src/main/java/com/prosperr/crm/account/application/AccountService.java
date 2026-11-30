@@ -167,12 +167,13 @@ public class AccountService implements AccountApi, AccountGuard {
     @Override
     @Transactional
     public void leavePipeline(UUID accountId) {
-        Integer opps = jdbc.queryForObject("SELECT count(*) FROM crm.opportunity WHERE account_id = :a",
+        Integer opps = jdbc.queryForObject("SELECT count(*) FROM crm.opportunity WHERE account_id = :a AND is_primary",
                 Map.of("a", accountId), Integer.class);
-        if (opps != null && opps > 0) return; // once an opportunity exists the account stays in the shared zone
+        if (opps != null && opps > 0) return; // while the account has a live deal it stays in the shared zone
         Account a = entity(accountId);
         a.setVisibilityZone(Zone.PROSPECTING);
         a.setPipelineSince(null);
+        a.setLifecycleStage(LifecycleStage.PROSPECT);
     }
 
     @Override
