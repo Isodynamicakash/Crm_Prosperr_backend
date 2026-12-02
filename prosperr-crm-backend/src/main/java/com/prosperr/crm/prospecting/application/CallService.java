@@ -56,13 +56,13 @@ public class CallService {
                        r.offer_sequence, r.marks_phone_invalid, r.sets_icp_fit_no, r.opens_l1_booking, r.creates_referral
                   FROM crm.call_outcome_rule r JOIN crm.picklist_value p ON p.id = r.outcome_id
                  WHERE p.picklist_key = 'CALL_OUTCOME' AND p.code = :c AND p.is_active""", Map.of("c", code),
-                (rs, i) -> new LoadedRule(Db.uuid(rs, "id"), new OutcomeRule(rs.getString("code"), rs.getString("label"),
-                        Db.enumOf(EngagementStatus.class, rs.getString("sets_engagement_status")),
-                        Db.enumOf(TaskType.class, rs.getString("next_task_type")), Db.integer(rs, "next_task_offset_wdays"),
-                        rs.getBoolean("requires_date"), rs.getBoolean("requires_reason"), Db.integer(rs, "max_attempts"),
-                        Db.enumOf(EngagementStatus.class, rs.getString("after_max_status")), Db.integer(rs, "revisit_days"),
-                        rs.getBoolean("offer_sequence"), rs.getBoolean("marks_phone_invalid"), rs.getBoolean("sets_icp_fit_no"),
-                        rs.getBoolean("opens_l1_booking"), rs.getBoolean("creates_referral"))))
+                        (rs, i) -> new LoadedRule(Db.uuid(rs, "id"), new OutcomeRule(rs.getString("code"), rs.getString("label"),
+                                Db.enumOf(EngagementStatus.class, rs.getString("sets_engagement_status")),
+                                Db.enumOf(TaskType.class, rs.getString("next_task_type")), Db.integer(rs, "next_task_offset_wdays"),
+                                rs.getBoolean("requires_date"), rs.getBoolean("requires_reason"), Db.integer(rs, "max_attempts"),
+                                Db.enumOf(EngagementStatus.class, rs.getString("after_max_status")), Db.integer(rs, "revisit_days"),
+                                rs.getBoolean("offer_sequence"), rs.getBoolean("marks_phone_invalid"), rs.getBoolean("sets_icp_fit_no"),
+                                rs.getBoolean("opens_l1_booking"), rs.getBoolean("creates_referral"))))
                 .stream().findFirst().orElseThrow(() -> new NotFoundException("Call outcome", code));
     }
 
@@ -96,6 +96,11 @@ public class CallService {
         if (s.bdrOwnerId() == null && actor.role() == Role.BDR) stakeholders.setBdrOwner(stakeholderId, actor.userId());
 
         if (req == null || req.outcomeCode() == null || req.outcomeCode().isBlank()) throw new DomainException("OUTCOME_REQUIRED", "Choose a call outcome");
+        // AE calls: just "Picked" (what they said) or "Not picked" — logged on the timeline, nothing else changes.
+        boolean aeCall = req.outcomeCode().startsWith("AE_");
+        if (aeCall && "AE_PICKED".equals(req.outcomeCode()) && (req.remark() == null || req.remark().isBlank())) {
+            throw new DomainException("REMARK_REQUIRED", "Write what they said");
+        }
         LoadedRule lr = rule(req.outcomeCode());
         OutcomePlan plan = planner.plan(lr.rule(), s.callAttempts(), today(), req.followUpDate(), req.reason());
         if (req.overrideStatus() != null) plan = plan.withStatus(req.overrideStatus());
@@ -108,8 +113,10 @@ public class CallService {
         if (plan.markPhoneInvalid() && req.phoneId() != null) stakeholders.markPhoneInvalid(req.phoneId());
         if (plan.setIcpFitNo()) accounts.setIcpFit(s.accountId(), IcpFit.NO);
         if (plan.newStatus() != null) stakeholders.setEngagement(stakeholderId, plan.newStatus(), actor);
-        stakeholders.setCallAttempts(stakeholderId, plan.attemptsAfter());
-        tasks.closeOpen(stakeholderId, EnumSet.of(TaskType.CALL, TaskType.FOLLOW_UP, TaskType.SEND_TEMPLATE), actor.userId());
+        if (!aeCall) {
+            stakeholders.setCallAttempts(stakeholderId, plan.attemptsAfter());
+            tasks.closeOpen(stakeholderId, EnumSet.of(TaskType.CALL, TaskType.FOLLOW_UP, TaskType.SEND_TEMPLATE), actor.userId());
+        }
 
         UUID taskId = null;
         if (plan.taskType() != null && plan.taskDue() != null) {
@@ -120,7 +127,7 @@ public class CallService {
                         title(plan.taskType(), s, acc), due, actor.userId(), TaskSource.CALL_RULE, activityId, actor.userId()));
                 stakeholders.setNextFollowUp(stakeholderId, due);
             }
-        } else {
+        } else if (!aeCall) {
             stakeholders.setNextFollowUp(stakeholderId, null);
         }
 
