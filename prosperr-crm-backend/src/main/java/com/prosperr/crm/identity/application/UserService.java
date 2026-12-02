@@ -34,7 +34,9 @@ public class UserService implements UserDirectory {
     }
 
     public record CreateUser(String email, String fullName, String phone, Role role, UUID managerId) {}
-    public record UpdateUser(String fullName, String phone, Role role, UUID managerId) {}
+    public record UpdateUser(String email, String fullName, String phone, Role role, UUID managerId) {}
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
 
     @Transactional
     public UserView create(CreateUser c) {
@@ -55,6 +57,21 @@ public class UserService implements UserDirectory {
     @Transactional
     public UserView update(UUID id, UpdateUser c) {
         AppUser u = entity(id);
+        if (c.email() != null) {
+            String email = c.email().trim().toLowerCase(Locale.ROOT);
+            if (!email.equalsIgnoreCase(u.getEmail())) {
+                if (!EMAIL.matcher(email).matches()) throw new DomainException("USER_EMAIL", "Enter a valid email address");
+                if (repo.findByEmailIgnoreCase(email).filter(o -> !o.getId().equals(id)).isPresent()) {
+                    throw new DomainException("USER_EXISTS", "Another user already has this email");
+                }
+                // New email = new Google account: forget the old Google link and disconnect a Gmail connected under the old
+                // address, so the old account can no longer sign in. The new one links on its first Google sign-in.
+                jdbc.update("UPDATE crm.user_mailbox SET status = 'REVOKED' WHERE user_id = :u AND lower(gmail_address) = lower(:old)",
+                        Map.of("u", id, "old", u.getEmail()));
+                u.setEmail(email);
+                u.setGoogleSub(null);
+            }
+        }
         if (c.fullName() != null) u.setFullName(c.fullName().trim());
         if (c.phone() != null) u.setPhone(c.phone());
         if (c.role() != null && c.role() != u.getRole()) {
