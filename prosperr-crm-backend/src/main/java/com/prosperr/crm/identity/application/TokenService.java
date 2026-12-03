@@ -30,7 +30,7 @@ public class TokenService {
         Instant exp = now.plus(props.auth().tokenTtl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("prosperr-crm").subject(u.id().toString()).issuedAt(now).expiresAt(exp)
-                .claim("role", u.role().name()).claim("email", u.email()).claim("name", u.fullName())
+                .claim("role", u.role().name()).claim("roles", u.roles().stream().map(Enum::name).toList()).claim("email", u.email()).claim("name", u.fullName())
                 .build();
         String value = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();

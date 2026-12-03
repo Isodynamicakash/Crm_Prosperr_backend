@@ -63,15 +63,17 @@ public class AssignmentController {
     /** Handover plan for someone leaving: proposed new owner per account (BALANCED, ROUND_ROBIN or ONE). Saves nothing. */
     @GetMapping("/assignment/handover/{fromUserId}")
     public Map<String, Object> handoverPlan(@PathVariable UUID fromUserId, @RequestParam(required = false) String strategy,
-                                            @RequestParam(required = false) UUID toUserId) {
-        return handover.plan(fromUserId, strategy, toUserId, current.get());
+                                            @RequestParam(required = false) UUID toUserId,
+                                            @RequestParam(name = "as", required = false) com.prosperr.crm.shared.domain.Role as) {
+        return handover.plan(fromUserId, strategy, toUserId, as, current.get());
     }
 
-    public record Handover(List<HandoverService.Move> moves) {}
+    /** {@code as}: for a BDR + AE person, which accounts to hand over (AE or BDR). Optional. */
+    public record Handover(List<HandoverService.Move> moves, com.prosperr.crm.shared.domain.Role as) {}
 
     @PostMapping("/assignment/handover/{fromUserId}")
     public Map<String, Object> handoverApply(@PathVariable UUID fromUserId, @RequestBody Handover h) {
-        return handover.apply(fromUserId, h.moves(), current.get());
+        return handover.apply(fromUserId, h.moves(), h.as(), current.get());
     }
 
     @PostMapping("/assignment/bulk")

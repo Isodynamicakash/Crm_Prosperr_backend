@@ -92,16 +92,30 @@ public class HandoverService {
     }
 
     /** Proposed new owner for every account, plus each receiver's load before and after. Saves nothing. */
-    public Map<String, Object> plan(UUID fromUserId, String strategy, UUID toUserId, Actor actor) {
+    /** Which book to hand over: the asked role, else the main role, else the person's AE/BDR role (for BDR + AE people). */
+    static Role bookRole(UserView from, Role as) {
+        if (as != null) {
+            if ((as != Role.AE && as != Role.BDR) || !from.hasRole(as))
+                throw new DomainException("NOTHING_TO_HAND_OVER", from.fullName() + " has no " + as + " accounts to hand over");
+            return as;
+        }
+        if (from.role() == Role.AE || from.role() == Role.BDR) return from.role();
+        return from.roles().stream().filter(r -> r == Role.AE || r == Role.BDR).findFirst()
+                .orElseThrow(() -> new DomainException("NOTHING_TO_HAND_OVER", "Only AEs and BDRs own accounts"));
+    }
+
+    public Map<String, Object> plan(UUID fromUserId, String strategy, UUID toUserId, Actor actor) { return plan(fromUserId, strategy, toUserId, null, actor); }
+
+    public Map<String, Object> plan(UUID fromUserId, String strategy, UUID toUserId, Role as, Actor actor) {
         if (!actor.isLeadership()) throw new ForbiddenException("Only a manager or admin hands over accounts");
         UserView from = users.get(fromUserId);
-        if (from.role() != Role.AE && from.role() != Role.BDR) throw new DomainException("NOTHING_TO_HAND_OVER", "Only AEs and BDRs own accounts");
-        List<Item> items = new ArrayList<>(book(fromUserId, from.role()));
-        List<Receiver> recv = receivers(from.role(), fromUserId);
-        if (recv.isEmpty()) throw new DomainException("NO_RECEIVERS", "There is no other active " + from.role() + " to hand over to");
+        Role role = bookRole(from, as);
+        List<Item> items = new ArrayList<>(book(fromUserId, role));
+        List<Receiver> recv = receivers(role, fromUserId);
+        if (recv.isEmpty()) throw new DomainException("NO_RECEIVERS", "There is no other active " + role + " to hand over to");
         String s = strategy == null ? "BALANCED" : strategy.toUpperCase(Locale.ROOT);
         if (s.equals("ONE") && recv.stream().noneMatch(r -> r.id().equals(toUserId)))
-            throw new DomainException("BAD_RECEIVER", "Pick an active " + from.role() + " to receive everything");
+            throw new DomainException("BAD_RECEIVER", "Pick an active " + role + " to receive everything");
 
         Map<UUID, Double> load = new LinkedHashMap<>();
         Map<UUID, Instant> last = new HashMap<>();
@@ -139,7 +153,7 @@ public class HandoverService {
             summary.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("from", Map.of("id", from.id(), "name", from.fullName(), "role", from.role().name(), "active", from.active()));
+        out.put("from", Map.of("id", from.id(), "name", from.fullName(), "role", role.name(), "active", from.active()));
         out.put("strategy", s);
         out.put("moves", moves);
         out.put("receivers", summary);
@@ -155,19 +169,22 @@ public class HandoverService {
 
     /** Applies the (possibly edited) plan. Each account is moved in the same transaction; returns how many moved. */
     @Transactional
-    public Map<String, Object> apply(UUID fromUserId, List<Move> moves, Actor actor) {
+    public Map<String, Object> apply(UUID fromUserId, List<Move> moves, Actor actor) { return apply(fromUserId, moves, null, actor); }
+
+    public Map<String, Object> apply(UUID fromUserId, List<Move> moves, Role as, Actor actor) {
         if (!actor.isLeadership()) throw new ForbiddenException("Only a manager or admin hands over accounts");
         UserView from = users.get(fromUserId);
+        Role role = bookRole(from, as);
         Set<UUID> owned = new HashSet<>();
-        for (Item it : book(fromUserId, from.role())) owned.add(it.accountId());
+        for (Item it : book(fromUserId, role)) owned.add(it.accountId());
         UUID reason = jdbc.queryForList("SELECT id FROM crm.picklist_value WHERE picklist_key = 'REASSIGNMENT_REASON' AND code = 'USER_LEFT'",
                 Map.of(), UUID.class).stream().findFirst().orElse(null);
         int moved = 0;
         for (Move m : moves) {
             if (!owned.contains(m.accountId())) continue;          // already moved, or not theirs
             UserView to = users.get(m.toUserId());
-            if (to.role() != from.role() || !to.active()) throw new DomainException("BAD_RECEIVER", to.fullName() + " is not an active " + from.role());
-            if (from.role() == Role.AE) {
+            if (!to.hasRole(role) || !to.active()) throw new DomainException("BAD_RECEIVER", to.fullName() + " is not an active " + role);
+            if (role == Role.AE) {
                 assignment.assign(m.accountId(), new AssignmentService.Assign(to.id(), AssignmentMethod.USER_DEACTIVATED, reason,
                         from.active() ? "Handover from " + from.fullName() : from.fullName() + " left"), actor);
             } else {
@@ -188,6 +205,6 @@ public class HandoverService {
             }
             moved++;
         }
-        return Map.of("moved", moved, "remaining", book(fromUserId, from.role()).size());
+        return Map.of("moved", moved, "remaining", book(fromUserId, role).size());
     }
 }

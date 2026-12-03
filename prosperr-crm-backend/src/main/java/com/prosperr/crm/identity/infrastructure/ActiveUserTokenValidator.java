@@ -20,7 +20,7 @@ public class ActiveUserTokenValidator implements OAuth2TokenValidator<Jwt> {
     private static final long TTL_MS = 15_000;
     private static final OAuth2Error REVOKED = new OAuth2Error("invalid_token", "Your access changed. Please sign in again.", null);
 
-    record State(boolean active, String role, long at) {}
+    record State(boolean active, java.util.Set<String> roles, long at) {}
 
     private final JdbcTemplate jdbc;
     private final Map<UUID, State> cache = new ConcurrentHashMap<>();
@@ -34,11 +34,14 @@ public class ActiveUserTokenValidator implements OAuth2TokenValidator<Jwt> {
         long now = System.currentTimeMillis();
         State s = cache.get(id);
         if (s == null || now - s.at() > TTL_MS) {
-            s = jdbc.query("SELECT is_active, role FROM crm.app_user WHERE id = ?", rs -> rs.next()
-                    ? new State(rs.getBoolean(1), rs.getString(2), now) : new State(false, null, now), id);
+            // the token's role must still be one of the user's roles (main or extra)
+            s = jdbc.query("SELECT is_active, array_append(extra_roles, role) FROM crm.app_user WHERE id = ?", rs -> rs.next()
+                    ? new State(rs.getBoolean(1), new java.util.HashSet<>(java.util.Arrays.asList((String[]) rs.getArray(2).getArray())), now)
+                    : new State(false, java.util.Set.of(), now), id);
             cache.put(id, s);
         }
-        boolean ok = s.active() && s.role() != null && s.role().equals(jwt.getClaimAsString("role"));
+        String role = jwt.getClaimAsString("role");
+        boolean ok = s.active() && role != null && s.roles().contains(role);
         return ok ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(REVOKED);
     }
 

@@ -95,7 +95,7 @@ public class AssignmentService {
     public AccountView assign(UUID accountId, Assign a, Actor actor) {
         if (!actor.isLeadership()) throw new ForbiddenException("Only the sales manager assigns AEs");
         var ae = users.get(a.aeId());
-        if (ae.role() != Role.AE || !ae.active()) throw new DomainException("NOT_AN_ACTIVE_AE", ae.fullName() + " is not an active AE");
+        if (!ae.hasRole(Role.AE) || !ae.active()) throw new DomainException("NOT_AN_ACTIVE_AE", ae.fullName() + " is not an active AE");
         AccountView before = accounts.get(accountId);
         UUID previous = before.aeOwnerId();
         if (a.aeId().equals(previous)) return before;
@@ -103,7 +103,7 @@ public class AssignmentService {
             throw new DomainException("REASSIGN_REASON_REQUIRED", "Reassignment needs a reason");
         }
         // lock the AE rows so two managers cannot both push the same AE over capacity at once
-        jdbc.queryForList("SELECT id FROM crm.app_user WHERE role = 'AE' AND is_active ORDER BY id FOR UPDATE", Map.of(), UUID.class);
+        jdbc.queryForList("SELECT id FROM crm.app_user WHERE (role = 'AE' OR 'AE' = ANY (extra_roles)) AND is_active ORDER BY id FOR UPDATE", Map.of(), UUID.class);
         List<AeLoad> ranked = new CapacityAllocation().rank(loads());
         UUID recommended = ranked.isEmpty() ? null : ranked.get(0).aeId();
 
@@ -126,7 +126,7 @@ public class AssignmentService {
         if (!actor.isLeadership()) throw new ForbiddenException("Only the sales manager reassigns prospects");
         var s = stakeholders.get(stakeholderId);
         var bdr = users.get(r.bdrId());
-        if (bdr.role() != Role.BDR || !bdr.active()) throw new DomainException("NOT_AN_ACTIVE_BDR", bdr.fullName() + " is not an active BDR");
+        if (!bdr.hasRole(Role.BDR) || !bdr.active()) throw new DomainException("NOT_AN_ACTIVE_BDR", bdr.fullName() + " is not an active BDR");
         stakeholders.setBdrOwner(stakeholderId, r.bdrId());
         jdbc.update("UPDATE crm.task SET assignee_id = :to WHERE stakeholder_id = :s AND status = 'OPEN' AND assignee_id = :from",
                 new MapSqlParameterSource().addValue("to", r.bdrId()).addValue("s", stakeholderId).addValue("from", s.bdrOwnerId()));
@@ -147,10 +147,10 @@ public class AssignmentService {
         for (BulkMove m : moves) {
             var to = users.get(m.toUserId());
             AccountView acc = accounts.get(m.accountId());
-            if (to.role() == Role.AE && fromUserId.equals(acc.aeOwnerId())) {
+            if (to.hasRole(Role.AE) && fromUserId.equals(acc.aeOwnerId())) {
                 assign(m.accountId(), new Assign(m.toUserId(), AssignmentMethod.USER_DEACTIVATED, reason, "User deactivated"), actor);
                 n++;
-            } else if (to.role() == Role.BDR) {
+            } else if (to.hasRole(Role.BDR)) {
                 List<UUID> owned = jdbc.queryForList("SELECT id FROM crm.stakeholder WHERE account_id = :a AND bdr_owner_id = :u",
                         Map.of("a", m.accountId(), "u", fromUserId), UUID.class);
                 for (UUID s : owned) reassignBdr(s, new ReassignBdr(m.toUserId(), reason, "User deactivated"), actor);

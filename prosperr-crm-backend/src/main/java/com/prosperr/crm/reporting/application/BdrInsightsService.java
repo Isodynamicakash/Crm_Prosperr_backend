@@ -257,7 +257,7 @@ public class BdrInsightsService implements PerformanceApi {
                        count(x.id) FILTER (WHERE s.level <= 2) AS "seniorCalls"
                   FROM crm.app_user u LEFT JOIN crm.activity x ON x.logged_by = u.id AND x.type = 'CALL'""" + inRange + """
                   LEFT JOIN crm.picklist_value pv ON pv.id = x.call_outcome_id LEFT JOIN crm.stakeholder s ON s.id = x.stakeholder_id
-                 WHERE u.role = 'BDR' AND u.is_active GROUP BY u.id""", p);
+                 WHERE (u.role = 'BDR' OR 'BDR' = ANY (u.extra_roles)) AND u.is_active GROUP BY u.id""", p);
         Map<String, Object> mine = team.stream().filter(x -> bdrId.equals(x.get("id"))).findFirst().orElse(Map.of("calls", 0L, "connects", 0L, "noAnswer", 0L, "l1FromCalls", 0L, "seniorCalls", 0L));
         // only BDRs with enough logged calls make a fair comparison
         List<Map<String, Object>> others = team.stream().filter(x -> !bdrId.equals(x.get("id")) && n(x.get("calls")) >= MIN_CALLS).toList();

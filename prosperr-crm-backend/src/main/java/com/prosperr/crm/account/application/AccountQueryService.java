@@ -121,7 +121,7 @@ public class AccountQueryService {
                 SELECT u.id AS "userId", u.full_name AS "name", u.role AS "role", u.id = :me AS "me",
                        count(*) FILTER (WHERE x.type = 'CALL') AS "calls", count(*) AS "touches", max(x.occurred_at) AS "lastAt"
                   FROM crm.activity x JOIN crm.app_user u ON u.id = x.logged_by
-                 WHERE x.account_id = :a AND u.role IN ('BDR', 'AE')
+                 WHERE x.account_id = :a AND (u.role IN ('BDR', 'AE') OR u.extra_roles && ARRAY['BDR','AE']::text[])
                  GROUP BY u.id, u.full_name, u.role ORDER BY max(x.occurred_at) DESC""",
                 new MapSqlParameterSource().addValue("a", accountId).addValue("me", viewer.userId())));
         out.put("owners", jdbc.queryForList("""

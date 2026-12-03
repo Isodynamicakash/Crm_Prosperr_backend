@@ -67,6 +67,16 @@ public class AuthService {
         return tokens.issue(UserService.view(u));
     }
 
+    /** A person with several roles (e.g. BDR + AE) picks which one to work as; the new token carries that role. */
+    @Transactional(readOnly = true)
+    public TokenService.Token switchRole(java.util.UUID userId, com.prosperr.crm.shared.domain.Role role) {
+        AppUser u = users.findById(userId).orElseThrow(() -> new ForbiddenException("Unknown user"));
+        if (!u.isActive()) throw new ForbiddenException("Your CRM access has been deactivated. Ask your admin.");
+        var view = UserService.view(u);
+        if (role == null || !view.hasRole(role)) throw new ForbiddenException("You don't have the " + role + " role");
+        return tokens.issue(view.as(role));
+    }
+
     private String allowedDomain() {
         String v = jdbc.query("SELECT value #>> '{}' FROM crm.app_setting WHERE key = 'allowed_login_domain'",
                 rs -> rs.next() ? rs.getString(1) : null);

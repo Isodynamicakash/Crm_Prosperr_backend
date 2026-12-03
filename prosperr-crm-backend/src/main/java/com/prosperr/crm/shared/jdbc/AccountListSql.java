@@ -15,7 +15,7 @@ public final class AccountListSql {
                    (SELECT max(x.occurred_at) FROM crm.activity x WHERE x.account_id = a.id AND x.logged_by = :viewer) AS "myLastTouchAt",
                    (SELECT count(*) FROM crm.activity x WHERE x.account_id = a.id AND x.logged_by = :viewer AND x.type = 'CALL') AS "myCalls",
                    (SELECT string_agg(DISTINCT u.full_name, ', ') FROM crm.activity x JOIN crm.app_user u ON u.id = x.logged_by
-                     WHERE x.account_id = a.id AND u.role = 'BDR' AND x.logged_by <> :viewer) AS "workedByOthers"
+                     WHERE x.account_id = a.id AND (u.role = 'BDR' OR 'BDR' = ANY (u.extra_roles)) AND x.logged_by <> :viewer) AS "workedByOthers"
               FROM crm.account a
               LEFT JOIN crm.city c ON c.id = a.city_id
               LEFT JOIN crm.app_user ae ON ae.id = a.ae_owner_id

@@ -62,29 +62,29 @@ public class ImportService {
     static final Map<String, String> SYNONYMS = new LinkedHashMap<>();
     static {
         String[][] table = {
-            {"company", "company", "companyname", "accountname", "account", "organization", "organisation", "organizationname", "employer", "firm", "client"},
-            {"website", "website", "companywebsite", "websiteurl", "companyurl", "domain", "companydomain", "url", "web"},
-            {"city", "city", "location", "companycity", "hqcity", "headquarters", "indiahq", "hq", "personcity", "town"},
-            {"employeeCount", "employees", "employeecount", "noofemployees", "numberofemployees", "headcount", "estimatedemployees",
-                    "estimatedindiaemployees", "linkedinemployees", "companysize", "teamsize", "staff"},
-            {"licensePotential", "licenses", "licences", "license", "licence", "licensepotential", "licencepotential", "seats", "licensecount"},
-            {"industry", "industry", "sector", "vertical", "subindustry", "companyindustry"},
-            {"leadSource", "leadsource", "source", "leadorigin", "channel"},
-            {"apolloId", "apolloaccountid", "apolloid", "accountid"},
-            {"firstName", "firstname", "fname", "givenname"},
-            {"lastName", "lastname", "lname", "surname", "familyname"},
-            {"fullName", "name", "fullname", "contactname", "contact", "pocname", "poc", "person", "personname", "stakeholder",
-                    "stakeholdername", "decisionmaker", "prospect", "prospectname", "lead", "leadname"},
-            {"designation", "title", "designation", "jobtitle", "role", "position", "persontitle", "pocdesignation"},
-            {"department", "department", "dept", "function", "departments"},
-            {"email", "email", "emailaddress", "workemail", "businessemail", "email1", "emailid", "mail", "contactemail", "officialemail", "pocemail"},
-            {"email2", "email2", "secondaryemail", "personalemail", "alternateemail", "otheremail"},
-            {"phone", "phone", "mobile", "mobilephone", "mobilenumber", "mobileno", "phonenumber", "phoneno", "contactnumber", "contactno",
-                    "number", "workdirectphone", "directphone", "cell", "cellphone", "whatsapp", "pocphone", "pocnumber"},
-            {"phone2", "phone2", "corporatephone", "companyphone", "otherphone", "homephone", "alternatephone", "landline", "officephone"},
-            {"linkedin", "linkedin", "linkedinurl", "personlinkedinurl", "linkedinprofile", "linkedinprofileurl", "linkedinlink", "profileurl", "linkedinid"},
-            {"bdrEmail", "bdremail", "owneremail", "assignedtoemail", "contactowneremail", "sdremail"},
-            {"remarks", "remarks", "remark", "notes", "note", "comments", "comment", "update", "status", "feedback", "summary"},
+                {"company", "company", "companyname", "accountname", "account", "organization", "organisation", "organizationname", "employer", "firm", "client"},
+                {"website", "website", "companywebsite", "websiteurl", "companyurl", "domain", "companydomain", "url", "web"},
+                {"city", "city", "location", "companycity", "hqcity", "headquarters", "indiahq", "hq", "personcity", "town"},
+                {"employeeCount", "employees", "employeecount", "noofemployees", "numberofemployees", "headcount", "estimatedemployees",
+                        "estimatedindiaemployees", "linkedinemployees", "companysize", "teamsize", "staff"},
+                {"licensePotential", "licenses", "licences", "license", "licence", "licensepotential", "licencepotential", "seats", "licensecount"},
+                {"industry", "industry", "sector", "vertical", "subindustry", "companyindustry"},
+                {"leadSource", "leadsource", "source", "leadorigin", "channel"},
+                {"apolloId", "apolloaccountid", "apolloid", "accountid"},
+                {"firstName", "firstname", "fname", "givenname"},
+                {"lastName", "lastname", "lname", "surname", "familyname"},
+                {"fullName", "name", "fullname", "contactname", "contact", "pocname", "poc", "person", "personname", "stakeholder",
+                        "stakeholdername", "decisionmaker", "prospect", "prospectname", "lead", "leadname"},
+                {"designation", "title", "designation", "jobtitle", "role", "position", "persontitle", "pocdesignation"},
+                {"department", "department", "dept", "function", "departments"},
+                {"email", "email", "emailaddress", "workemail", "businessemail", "email1", "emailid", "mail", "contactemail", "officialemail", "pocemail"},
+                {"email2", "email2", "secondaryemail", "personalemail", "alternateemail", "otheremail"},
+                {"phone", "phone", "mobile", "mobilephone", "mobilenumber", "mobileno", "phonenumber", "phoneno", "contactnumber", "contactno",
+                        "number", "workdirectphone", "directphone", "cell", "cellphone", "whatsapp", "pocphone", "pocnumber"},
+                {"phone2", "phone2", "corporatephone", "companyphone", "otherphone", "homephone", "alternatephone", "landline", "officephone"},
+                {"linkedin", "linkedin", "linkedinurl", "personlinkedinurl", "linkedinprofile", "linkedinprofileurl", "linkedinlink", "profileurl", "linkedinid"},
+                {"bdrEmail", "bdremail", "owneremail", "assignedtoemail", "contactowneremail", "sdremail"},
+                {"remarks", "remarks", "remark", "notes", "note", "comments", "comment", "update", "status", "feedback", "summary"},
         };
         for (String[] row : table) for (int i = 1; i < row.length; i++) SYNONYMS.putIfAbsent(row[i], row[0]);
     }
@@ -169,7 +169,7 @@ public class ImportService {
             if (!actor.isLeadership() && !ownerBdrId.equals(actor.userId()))
                 throw new DomainException("FORBIDDEN_IMPORT", "Only a manager can import leads for another BDR");
             var u = users.get(ownerBdrId);
-            if (u == null || u.role() != Role.BDR || !u.active()) throw new DomainException("BAD_OWNER", "Pick an active BDR as the owner");
+            if (u == null || !u.hasRole(Role.BDR) || !u.active()) throw new DomainException("BAD_OWNER", "Pick an active BDR as the owner");
             ownerEmail = u.email();
         }
         try { raw = new ArrayList<>(reader.read(in, sheet)); }
@@ -230,7 +230,7 @@ public class ImportService {
             if (r.get(key) != null && Normalizer.phoneE164(r.get(key)).isEmpty()) return new Preview("ERROR", null, null, "Invalid phone: " + r.get(key));
         if (r.get("bdrEmail") != null) {
             var bdr = users.findByEmail(r.get("bdrEmail").trim());
-            if (bdr.isEmpty() || bdr.get().role() != Role.BDR || !bdr.get().active())
+            if (bdr.isEmpty() || !bdr.get().hasRole(Role.BDR) || !bdr.get().active())
                 return new Preview("ERROR", null, null, "Owner " + r.get("bdrEmail") + " is not an active BDR");
         }
         for (String key : List.of("employeeCount", "taxableEmployeeCount", "licensePotential"))
@@ -325,7 +325,7 @@ public class ImportService {
 
     String applyRow(Map<String, String> r, Actor actor, long rowId) {
         UUID owner = Optional.ofNullable(r.get("bdrEmail")).map(String::trim).flatMap(users::findByEmail)
-                .filter(u -> u.role() == Role.BDR && u.active()).map(u -> u.id())
+                .filter(u -> u.hasRole(Role.BDR) && u.active()).map(u -> u.id())
                 .orElse(actor.role() == Role.BDR ? actor.userId() : null);
         var res = accounts.resolveOrCreate(new AccountApi.CreateAccount(r.get("company"), r.get("website"), picklist("INDUSTRY", r.get("industry")),
                 null, city(r.get("city")), integer(r.get("employeeCount")), integer(r.get("taxableEmployeeCount")),

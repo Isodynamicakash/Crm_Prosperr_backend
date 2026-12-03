@@ -36,7 +36,15 @@ public class AuthController {
         return auth.devSignIn(req.email());
     }
 
-    /** Who am I: the frontend uses the role to pick the home screen. */
+    public record SwitchRole(com.prosperr.crm.shared.domain.Role role) {}
+
+    /** Work as another of my roles (BDR + AE people). Returns a new token for that role. */
+    @PostMapping("/switch-role")
+    public TokenService.Token switchRole(@RequestBody SwitchRole req) {
+        return auth.switchRole(current.get().userId(), req.role());
+    }
+
+    /** Who am I: {@code role} is the role this session works as; {@code roles} is every role I hold. */
     @GetMapping("/me")
-    public UserView me() { return users.get(current.get().userId()); }
+    public UserView me() { return users.get(current.get().userId()).as(current.get().role()); }
 }

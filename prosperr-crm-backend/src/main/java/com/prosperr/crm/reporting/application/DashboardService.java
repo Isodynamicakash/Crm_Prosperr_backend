@@ -90,7 +90,7 @@ public class DashboardService {
                     WHERE a.ae_owner_id = u.id AND h.to_stage = 'LOST' AND h.changed_at >= :from AND h.changed_at < :to) AS "lost",
                   (SELECT count(*) FROM crm.account a WHERE a.ae_owner_id = u.id AND a.account_status = 'ACTIVE'
                       AND a.lifecycle_stage NOT IN ('WON','LOST','IMPLEMENTATION')) AS "openDeals"
-                  FROM crm.app_user u WHERE u.role = 'AE' AND u.is_active ORDER BY u.full_name""", params));
+                  FROM crm.app_user u WHERE (u.role = 'AE' OR 'AE' = ANY (u.extra_roles)) AND u.is_active ORDER BY u.full_name""", params));
         return m;
     }
 
@@ -157,7 +157,7 @@ public class DashboardService {
                 + target("L1_DONE") + " AS \"l1DoneTarget\", "
                 + target("L2_DONE") + " AS \"l2DoneTarget\", "
                 + target("L3_DONE") + " AS \"l3DoneTarget\" "
-                + "FROM crm.app_user u WHERE u.role = 'BDR' AND (u.is_active OR u.id = CAST(:uid AS uuid)) AND (CAST(:uid AS uuid) IS NULL OR u.id = CAST(:uid AS uuid)) "
+                + "FROM crm.app_user u WHERE (u.role = 'BDR' OR 'BDR' = ANY (u.extra_roles)) AND (u.is_active OR u.id = CAST(:uid AS uuid)) AND (CAST(:uid AS uuid) IS NULL OR u.id = CAST(:uid AS uuid)) "
                 + "ORDER BY u.full_name", params);
     }
 

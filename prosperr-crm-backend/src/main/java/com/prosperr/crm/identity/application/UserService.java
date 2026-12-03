@@ -33,8 +33,9 @@ public class UserService implements UserDirectory {
         this.repo = repo; this.jdbc = jdbc; this.clock = clock;
     }
 
-    public record CreateUser(String email, String fullName, String phone, Role role, UUID managerId) {}
-    public record UpdateUser(String email, String fullName, String phone, Role role, UUID managerId) {}
+    /** {@code extraRoles}: other roles the person can sign in as, e.g. [AE] for a BDR who also works as an AE. */
+    public record CreateUser(String email, String fullName, String phone, Role role, UUID managerId, List<Role> extraRoles) {}
+    public record UpdateUser(String email, String fullName, String phone, Role role, UUID managerId, List<Role> extraRoles) {}
 
     private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
 
@@ -50,6 +51,7 @@ public class UserService implements UserDirectory {
         u.setFullName(c.fullName().trim());
         u.setPhone(c.phone());
         u.setRole(c.role());
+        u.setExtraRoles(c.extraRoles());
         u.setManagerId(c.managerId());
         return view(repo.saveAndFlush(u));
     }
@@ -78,7 +80,9 @@ public class UserService implements UserDirectory {
             if (u.getRole() == Role.ADMIN && u.isActive() && activeAdmins() <= 1)
                 throw new DomainException("LAST_ADMIN", "Keep at least one active admin. Make someone else admin first.");
             u.setRole(c.role());
+            u.setExtraRoles(u.getExtraRoles());                  // the new main role can't also be an extra role
         }
+        if (c.extraRoles() != null) u.setExtraRoles(c.extraRoles());
         if (c.managerId() != null) u.setManagerId(c.managerId());
         return view(u);
     }
@@ -125,8 +129,10 @@ public class UserService implements UserDirectory {
 
     @Override public Optional<UserView> find(UUID id) { return repo.findById(id).map(UserService::view); }
     @Override public UserView get(UUID id) { return view(entity(id)); }
+    /** Everyone active who holds the role — as their main role or an extra one. */
     @Override public List<UserView> activeByRole(Role role) {
-        return repo.findByRoleAndActiveTrueOrderByFullName(role).stream().map(UserService::view).toList();
+        return repo.findAllByOrderByFullName().stream().filter(AppUser::isActive).map(UserService::view)
+                .filter(v -> v.hasRole(role)).toList();
     }
     @Override public Optional<UserView> findByEmail(String email) {
         return repo.findByEmailIgnoreCase(email).map(UserService::view);
@@ -135,7 +141,10 @@ public class UserService implements UserDirectory {
     AppUser entity(UUID id) { return repo.findById(id).orElseThrow(() -> new NotFoundException("User", id)); }
 
     static UserView view(AppUser u) {
+        List<Role> roles = new java.util.ArrayList<>();
+        roles.add(u.getRole());
+        u.getExtraRoles().stream().filter(r -> r != u.getRole()).forEach(roles::add);
         return new UserView(u.getId(), u.getEmail(), u.getFullName(), u.getPhone(), u.getRole(), u.getManagerId(),
-                u.isActive(), u.getLastLoginAt());
+                u.isActive(), u.getLastLoginAt(), roles);
     }
 }
