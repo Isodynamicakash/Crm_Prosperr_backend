@@ -110,7 +110,7 @@ public abstract class IntegrationTest {
 
     protected UUID user(Role role, String name) {
         return users.create(new UserService.CreateUser(name.toLowerCase() + "@prosperr.io", name + " Test", "+91 98000 0000" + role.ordinal(),
-                role, null)).id();
+                role, null, null)).id();
     }
 
     protected String token(UUID userId) {
