@@ -201,10 +201,19 @@ public class MeetingService implements PipelineApi {
             for (UUID s : attendees) stakeholders.setEngagement(s, EngagementStatus.MEETING_COMPLETED, actor);
         }
         if (r.outcome() == MeetingOutcome.NO_SHOW) {
-            // M6-3: No Show creates a reschedule task for the BDR who booked it
+            // No Show creates a reschedule task. L1 was booked by the BDR, so it goes to them;
+            // L2, L3 and later meetings come after L1 and belong to the AE.
+            UUID owner = m.level() == MeetingLevel.L1 ? m.bookedBy() : (m.aeId() != null ? m.aeId() : actor.userId());
             tasks.create(new TaskApi.NewTask(m.accountId(), attendees.isEmpty() ? null : attendees.get(0), m.opportunityId(),
                     meetingId, TaskType.RESCHEDULE_MEETING, "Reschedule the " + m.level() + " meeting (no show)",
-                    Instant.now(clock), m.bookedBy(), TaskSource.SYSTEM, null, actor.userId()));
+                    Instant.now(clock), owner, TaskSource.SYSTEM, null, actor.userId()));
+        }
+        if (r.nextStep() != null && !r.nextStep().isBlank()) {
+            // The meeting's next step also becomes a task, so it shows on the Tasks page.
+            LocalDate due = r.nextStepDue() != null ? r.nextStepDue() : LocalDate.now(clock.withZone(Ist.ZONE));
+            tasks.create(new TaskApi.NewTask(m.accountId(), attendees.isEmpty() ? null : attendees.get(0), m.opportunityId(),
+                    meetingId, TaskType.FOLLOW_UP, r.nextStep().trim(), due.atTime(10, 0).atZone(Ist.ZONE).toInstant(),
+                    m.aeId() != null ? m.aeId() : actor.userId(), TaskSource.SYSTEM, null, actor.userId()));
         }
         if (r.nextStep() != null) {
             accounts.setNextStep(m.accountId(), r.nextStep(), r.nextStepDue());
