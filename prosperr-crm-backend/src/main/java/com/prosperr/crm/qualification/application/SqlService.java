@@ -359,7 +359,7 @@ public class SqlService {
                        s.size_bucket_code AS "sizeBucket", c.name AS "city", s.location_priority AS "locationPriority",
                        s.business_relevance AS "businessRelevance", s.intent_rating AS "intentRating", s.intent_reason AS "intentReason",
                        s.is_small_exception AS "smallException", s.small_exception_reason AS "smallExceptionReason",
-                       s.connection_type AS "connectionType", st.first_name || coalesce(' ' || st.last_name, '') AS "qualifyingStakeholder",
+                       s.connection_type AS "connectionType", st.first_name || coalesce(' ' || st.last_name, '') AS "qualifyingStakeholder", s.qualifying_stakeholder_id AS "qualifyingStakeholderId",
                        st.level AS "qualifyingLevel", rf.first_name || coalesce(' ' || rf.last_name, '') AS "referredBy",
                        rf.level AS "referrerLevel", s.validated_at AS "validatedAt", v.full_name AS "validatedBy",
                        rr.label AS "rejectionReason", s.rejection_note AS "rejectionNote", s.high_intent_override AS "highIntentOverride"
