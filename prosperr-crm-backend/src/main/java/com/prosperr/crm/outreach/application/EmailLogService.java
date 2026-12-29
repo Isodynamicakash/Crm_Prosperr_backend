@@ -182,6 +182,49 @@ public class EmailLogService {
                  LIMIT 1000""", p);
     }
 
+    /**
+     * Every call logged on a stakeholder, newest first, numbered per person (#1, #2 …) like the mails. BDRs and AEs
+     * see their own calls; managers and admins see everyone's, or one person's with ownerId.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> callLogs(UUID accountId, UUID stakeholderId, UUID ownerId, LocalDate from, LocalDate to,
+                                              String q, Actor actor) {
+        UUID owner = actor.role() == Role.BDR || actor.role() == Role.AE ? actor.userId() : ownerId;
+        MapSqlParameterSource p = new MapSqlParameterSource()
+                .addValue("account", accountId).addValue("stakeholder", stakeholderId).addValue("owner", owner)
+                .addValue("from", from == null ? null : Db.ts(from.atStartOfDay(IST).toInstant()))
+                .addValue("to", to == null ? null : Db.ts(to.plusDays(1).atStartOfDay(IST).toInstant()))
+                .addValue("q", q == null || q.isBlank() ? null : "%" + q.strip().toLowerCase(Locale.ROOT) + "%");
+        return jdbc.queryForList("""
+                WITH calls AS (
+                    SELECT c.id, c.account_id, c.stakeholder_id, c.phone_id, c.call_outcome_id, c.remarks, c.occurred_at, c.logged_by,
+                           row_number() OVER (PARTITION BY coalesce(c.stakeholder_id, c.account_id) ORDER BY c.occurred_at, c.id) AS call_no,
+                           count(*)     OVER (PARTITION BY coalesce(c.stakeholder_id, c.account_id))                         AS calls_to_stakeholder
+                      FROM crm.activity c
+                     WHERE c.type = 'CALL'
+                )
+                SELECT c.id, c.account_id AS "accountId", a.name AS "accountName", c.stakeholder_id AS "stakeholderId",
+                       coalesce(trim(st.first_name || ' ' || coalesce(st.last_name, '')), 'Deleted stakeholder') AS "stakeholderName",
+                       st.designation AS "designation", ph.phone_raw AS "phone", pv.label AS "outcome", pv.code AS "outcomeCode",
+                       c.remarks, c.occurred_at AS "calledAt", c.logged_by AS "loggedById", u.full_name AS "loggedByName",
+                       c.call_no AS "callNo", c.calls_to_stakeholder AS "callsToStakeholder"
+                  FROM calls c
+                  JOIN crm.account a ON a.id = c.account_id
+                  LEFT JOIN crm.stakeholder st ON st.id = c.stakeholder_id
+                  LEFT JOIN crm.stakeholder_phone ph ON ph.id = c.phone_id
+                  LEFT JOIN crm.picklist_value pv ON pv.id = c.call_outcome_id
+                  LEFT JOIN crm.app_user u ON u.id = c.logged_by
+                 WHERE (CAST(:account AS uuid) IS NULL OR c.account_id = CAST(:account AS uuid))
+                   AND (CAST(:stakeholder AS uuid) IS NULL OR c.stakeholder_id = CAST(:stakeholder AS uuid))
+                   AND (CAST(:owner AS uuid) IS NULL OR c.logged_by = CAST(:owner AS uuid))
+                   AND (CAST(:from AS timestamptz) IS NULL OR c.occurred_at >= CAST(:from AS timestamptz))
+                   AND (CAST(:to AS timestamptz) IS NULL OR c.occurred_at < CAST(:to AS timestamptz))
+                   AND (CAST(:q AS text) IS NULL OR lower(a.name) LIKE CAST(:q AS text) OR lower(coalesce(c.remarks, '')) LIKE CAST(:q AS text)
+                        OR lower(st.first_name || ' ' || coalesce(st.last_name, '')) LIKE CAST(:q AS text))
+                 ORDER BY c.occurred_at DESC
+                 LIMIT 1000""", p);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private void requireCanEmail(StakeholderView s, AccountView a, Actor actor) {
