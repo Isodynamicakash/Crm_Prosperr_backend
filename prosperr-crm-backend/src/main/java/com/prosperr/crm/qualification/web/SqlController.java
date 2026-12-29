@@ -33,11 +33,15 @@ public class SqlController {
         return sql.list(status, bdrId, accountId, current.get());
     }
 
-    public record ReturnToBdr(String reason) {}
+    public record ReturnToBdr(String reason, UUID bdrId) {}
 
     /** AE sends an account at L1 or before back to the BDR. */
     @PostMapping("/accounts/{id}/return-to-bdr")
-    public void returnToBdr(@PathVariable UUID id, @RequestBody ReturnToBdr r) { sql.returnToBdr(id, r.reason(), current.get()); }
+    public void returnToBdr(@PathVariable UUID id, @RequestBody ReturnToBdr r) { sql.returnToBdr(id, r.reason(), r.bdrId(), current.get()); }
+
+    /** Active BDRs the AE can send the account back to (the sourcing BDR first). */
+    @GetMapping("/accounts/{id}/return-to-bdr/options")
+    public List<Map<String, Object>> returnTargets(@PathVariable UUID id) { return sql.returnTargets(id, current.get()); }
 
     @GetMapping("/sql/{id}")
     public Map<String, Object> get(@PathVariable UUID id) { return sql.get(id, current.get()); }
