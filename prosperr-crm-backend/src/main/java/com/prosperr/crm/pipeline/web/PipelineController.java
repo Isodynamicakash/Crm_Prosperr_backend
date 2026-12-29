@@ -66,6 +66,12 @@ public class PipelineController {
         return opportunities.update(id, u, current.get());
     }
 
+    /** Implementation cost, cost per licence (sets MRR), RM cost and upsell products. Only the assigned AE. */
+    @PutMapping("/opportunities/{id}/commercials")
+    public Map<String, Object> commercials(@PathVariable UUID id, @RequestBody OpportunityService.Commercials c) {
+        return opportunities.updateCommercials(id, c, current.get());
+    }
+
     @PostMapping("/opportunities/{id}/stage")
     public OpportunityService.Opp stage(@PathVariable UUID id, @RequestBody OpportunityService.StageMove m) {
         return opportunities.moveStage(id, m, current.get());
