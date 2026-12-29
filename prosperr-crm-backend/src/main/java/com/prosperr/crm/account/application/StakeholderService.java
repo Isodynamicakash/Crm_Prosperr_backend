@@ -245,6 +245,38 @@ public class StakeholderService implements StakeholderApi {
         return view(s, actor);
     }
 
+    /**
+     * Deletes a stakeholder added by mistake (wrong person, duplicate). Their calls and notes stay on the account's
+     * history without the name; open tasks for them are cancelled. Someone named on an SQL can't be deleted, because
+     * the SQL record needs them; mark them Do not contact instead.
+     */
+    @Transactional
+    public void delete(UUID id, Actor actor) {
+        Stakeholder s = entity(id);
+        requireEdit(actor, s, accounts.get(s.getAccountId()).zone());
+        Map<String, Object> p = Map.of("s", id);
+        Integer onSql = jdbc.queryForObject("""
+                SELECT count(*) FROM crm.sql_submission WHERE qualifying_stakeholder_id = :s OR referring_stakeholder_id = :s""", p, Integer.class);
+        String name = s.getFirstName() + (s.getLastName() == null ? "" : " " + s.getLastName());
+        if (onSql != null && onSql > 0) {
+            throw new DomainException("STAKEHOLDER_ON_SQL", name + " is on an SQL, so they can't be deleted. Mark them Do not contact instead.");
+        }
+        jdbc.update("UPDATE crm.stakeholder SET referred_by_id = NULL WHERE referred_by_id = :s", p);
+        jdbc.update("UPDATE crm.activity SET phone_id = NULL WHERE phone_id IN (SELECT id FROM crm.stakeholder_phone WHERE stakeholder_id = :s)", p);
+        jdbc.update("UPDATE crm.activity SET stakeholder_id = NULL WHERE stakeholder_id = :s", p);
+        jdbc.update("UPDATE crm.task SET status = 'CANCELLED' WHERE stakeholder_id = :s AND status = 'OPEN'", p);
+        jdbc.update("UPDATE crm.task SET stakeholder_id = NULL WHERE stakeholder_id = :s", p);
+        jdbc.update("UPDATE crm.email_message SET stakeholder_id = NULL WHERE stakeholder_id = :s", p);
+        jdbc.update("UPDATE crm.assignment_history SET stakeholder_id = NULL WHERE stakeholder_id = :s", p);
+        jdbc.update("UPDATE crm.import_row SET matched_stakeholder_id = NULL WHERE matched_stakeholder_id = :s", p);
+        jdbc.update("DELETE FROM crm.sequence_enrollment WHERE stakeholder_id = :s", p);
+        jdbc.update("DELETE FROM crm.meeting_attendee WHERE stakeholder_id = :s", p);
+        jdbc.update("DELETE FROM crm.email_log WHERE stakeholder_id = :s", p);
+        // emails, phones and the LinkedIn snapshot go with the row (ON DELETE CASCADE); lead captures keep a null link
+        jdbc.update("DELETE FROM crm.stakeholder WHERE id = :s", p);
+        audit.record("stakeholder", id, AuditApi.Action.STATUS, "deleted", name, "DELETED", actor.userId());
+    }
+
     /** DPDP Act: erase personal data on request; the stakeholder row stays so history and reports remain consistent. */
     @Transactional
     public void erase(UUID id, Actor actor) {
