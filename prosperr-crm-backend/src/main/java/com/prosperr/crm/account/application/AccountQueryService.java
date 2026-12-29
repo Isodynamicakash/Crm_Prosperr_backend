@@ -208,11 +208,12 @@ public class AccountQueryService {
                    AND (CAST(:to AS date) IS NULL OR act.occurred_at < CAST(:to AS date) + 1)
                    AND (CAST(:owner AS uuid) IS NULL OR act.logged_by = :owner)
                 UNION ALL
-                SELECT 'MEETING', m.id, ma.stakeholder_id, 'MEETING',
-                       m.level || CASE WHEN m.also_completes_l2 THEN '+L2' ELSE '' END || ' · ' || m.status
-                       || coalesce(' · ' || m.outcome, ''), m.scheduled_start, m.booked_by, u.full_name, 'PIPELINE'
+                SELECT 'MEETING', m.id, (SELECT ma.stakeholder_id FROM crm.meeting_attendee ma WHERE ma.meeting_id = m.id LIMIT 1), 'MEETING',
+                       m.level || CASE WHEN m.also_completes_l2 THEN '+L2' ELSE '' END || ' booked for '
+                       || to_char(m.scheduled_start AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH12:MI am')
+                       || CASE WHEN m.status IN ('CANCELLED', 'RESCHEDULED') THEN ' · ' || lower(m.status) ELSE '' END,
+                       coalesce(m.booked_on, m.scheduled_start), m.booked_by, u.full_name, 'PIPELINE'
                   FROM crm.meeting m JOIN crm.app_user u ON u.id = m.booked_by
-                  LEFT JOIN crm.meeting_attendee ma ON ma.meeting_id = m.id
                  WHERE m.account_id = :a
                    AND (CAST(:from AS date) IS NULL OR m.scheduled_start >= CAST(:from AS date))
                    AND (CAST(:to AS date) IS NULL OR m.scheduled_start < CAST(:to AS date) + 1)
