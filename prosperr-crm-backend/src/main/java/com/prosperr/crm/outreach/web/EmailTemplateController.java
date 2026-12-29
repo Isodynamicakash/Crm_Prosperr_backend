@@ -64,6 +64,17 @@ public class EmailTemplateController {
         return logs.list(accountId, stakeholderId, ownerId, from, to, q, current.get());
     }
 
+    /** Every call logged on stakeholders (own calls for BDR/AE, everyone's for managers and admins). */
+    @GetMapping("/api/call-logs")
+    public List<Map<String, Object>> calls(@RequestParam(required = false) UUID accountId,
+                                           @RequestParam(required = false) UUID stakeholderId,
+                                           @RequestParam(required = false) UUID ownerId,
+                                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                           @RequestParam(required = false) String q) {
+        return logs.callLogs(accountId, stakeholderId, ownerId, from, to, q, current.get());
+    }
+
     @DeleteMapping("/api/email-logs/{id}")
     public void deleteLog(@PathVariable UUID id) { logs.delete(id, current.get()); }
 }
