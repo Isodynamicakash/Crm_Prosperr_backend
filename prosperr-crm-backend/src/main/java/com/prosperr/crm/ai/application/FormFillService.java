@@ -85,7 +85,7 @@ public class FormFillService {
                 var opts = new StringBuilder();
                 bant.forEach((k, v) -> opts.append(k).append(": ").append(String.join(" | ", labelled(k))).append('\n'));
                 JsonNode n = ask(sys, day + "Qualification options (use the CODE before '='):\n" + opts
-                        + "BUSINESS_RELEVANCE: FBP (flexible benefits) | PAYROLL | BOTH\n" + note(text)
+                        + "BUSINESS_RELEVANCE: FBP (flexible benefits) | PAYROLL | REIMBURSEMENT | BOTH (FBP + payroll) | ALL (all three)\n" + note(text)
                         + "Return {\"budget\", \"authority\", \"need\", \"timeline\", \"businessRelevance\", "
                         + "\"budgetNote\", \"authorityNote\", \"needNote\", \"timelineNote\"} where the notes are a few words each.");
                 out.put("budget", oneOf(str(n, "budget"), bant.get("BANT_BUDGET")));
