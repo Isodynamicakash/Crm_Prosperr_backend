@@ -113,6 +113,15 @@ public class CallService {
         if (plan.markPhoneInvalid() && req.phoneId() != null) stakeholders.markPhoneInvalid(req.phoneId());
         if (plan.setIcpFitNo()) accounts.setIcpFit(s.accountId(), IcpFit.NO);
         if (plan.newStatus() != null) stakeholders.setEngagement(stakeholderId, plan.newStatus(), actor);
+        if (aeCall) {
+            // An AE call still counts as contact: Picked = connected, Not picked = contacted. Only ever moves forward,
+            // so a stakeholder already in a meeting stays there.
+            EngagementStatus to = "AE_PICKED".equals(req.outcomeCode()) ? EngagementStatus.CONNECTED : EngagementStatus.CONTACTED;
+            EngagementStatus now = s.engagement();
+            boolean forward = now == EngagementStatus.NOT_CONTACTED
+                    || (to == EngagementStatus.CONNECTED && (now == EngagementStatus.CONTACTED || now == EngagementStatus.UNRESPONSIVE));
+            if (forward) stakeholders.setEngagement(stakeholderId, to, actor);
+        }
         if (!aeCall) {
             stakeholders.setCallAttempts(stakeholderId, plan.attemptsAfter());
             tasks.closeOpen(stakeholderId, EnumSet.of(TaskType.CALL, TaskType.FOLLOW_UP, TaskType.SEND_TEMPLATE), actor.userId());
