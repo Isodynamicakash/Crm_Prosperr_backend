@@ -69,6 +69,10 @@ public class StakeholderController {
     @PostMapping("/stakeholders/{id}/do-not-contact")
     public void dnc(@PathVariable UUID id, @RequestBody Dnc req) { stakeholders.setDoNotContact(id, req.reason(), current.get()); }
 
+    /** Delete a stakeholder added by mistake (blocked if they're on an SQL). */
+    @DeleteMapping("/stakeholders/{id}")
+    public void delete(@PathVariable UUID id) { stakeholders.delete(id, current.get()); }
+
     /** DPDP Act deletion on request. */
     @DeleteMapping("/admin/stakeholders/{id}/personal-data")
     @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
