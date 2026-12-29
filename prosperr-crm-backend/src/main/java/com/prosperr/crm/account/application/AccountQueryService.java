@@ -118,16 +118,16 @@ public class AccountQueryService {
         out.put("account", accounts.get(accountId));
         // who has already worked this company, so two BDRs don't call the same people blind
         out.put("workedBy", jdbc.queryForList("""
-                SELECT u.id AS "userId", u.full_name AS "name", u.role AS "role", u.id = :me AS "me",
+                SELECT u.id AS "userId", u.full_name AS "name", u.role AS "role", u.id = :me AS "me", u.is_active AS "active",
                        count(*) FILTER (WHERE x.type = 'CALL') AS "calls", count(*) AS "touches", max(x.occurred_at) AS "lastAt"
                   FROM crm.activity x JOIN crm.app_user u ON u.id = x.logged_by
                  WHERE x.account_id = :a AND (u.role IN ('BDR', 'AE') OR u.extra_roles && ARRAY['BDR','AE']::text[])
-                 GROUP BY u.id, u.full_name, u.role ORDER BY max(x.occurred_at) DESC""",
+                 GROUP BY u.id, u.full_name, u.role, u.is_active ORDER BY max(x.occurred_at) DESC""",
                 new MapSqlParameterSource().addValue("a", accountId).addValue("me", viewer.userId())));
         out.put("owners", jdbc.queryForList("""
-                SELECT 'AE' AS "role", u.id, u.full_name AS "name" FROM crm.account a JOIN crm.app_user u ON u.id = a.ae_owner_id WHERE a.id = :a
+                SELECT 'AE' AS "role", u.id, u.full_name AS "name", u.is_active AS "active" FROM crm.account a JOIN crm.app_user u ON u.id = a.ae_owner_id WHERE a.id = :a
                 UNION ALL
-                SELECT ab.role, u.id, u.full_name FROM crm.account_bdr ab JOIN crm.app_user u ON u.id = ab.bdr_id WHERE ab.account_id = :a""",
+                SELECT ab.role, u.id, u.full_name, u.is_active FROM crm.account_bdr ab JOIN crm.app_user u ON u.id = ab.bdr_id WHERE ab.account_id = :a""",
                 Map.of("a", accountId)));
         Map<Department, List<StakeholderView>> byDept = new EnumMap<>(Department.class);
         stakeholders.forAccount(accountId, viewer).stream().sorted(Comparator.comparingInt(StakeholderView::priorityRank))
