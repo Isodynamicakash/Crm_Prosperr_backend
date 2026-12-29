@@ -223,12 +223,29 @@ public class MeetingService implements PipelineApi {
                         new MapSqlParameterSource().addValue("ns", r.nextStep()).addValue("nd", r.nextStepDue()).addValue("id", m.opportunityId()));
             }
         }
+        // The outcome, notes and next step go on the activity timeline, so the deal's flow can be followed meeting by meeting.
+        StringBuilder summary = new StringBuilder(m.level() + " outcome: " + outcomeLabel(r.outcome()));
+        if (r.notes() != null && !r.notes().isBlank()) summary.append("\nNotes: ").append(r.notes().trim());
+        if (r.nextStep() != null && !r.nextStep().isBlank()) {
+            summary.append("\nNext step: ").append(r.nextStep().trim());
+            if (r.nextStepDue() != null) summary.append(" (by ").append(r.nextStepDue()).append(")");
+        }
         activities.log(new ActivityApi.NewActivity(m.accountId(), attendees.isEmpty() ? null : attendees.get(0),
-                m.opportunityId(), meetingId, null, null, ActivityType.MEETING, null,
-                m.level() + " " + r.outcome() + (r.notes() == null ? "" : " — " + r.notes()), null, actor.userId()));
+                m.opportunityId(), meetingId, null, null, ActivityType.MEETING, null, summary.toString(), null, actor.userId()));
         if (m.opportunityId() != null) opportunities.reevaluate(m.opportunityId(), actor.userId());
         events.publishEvent(new MeetingOutcomeRecorded(meetingId, m.accountId(), m.level(), r.outcome(), m.aeId(), m.bookedBy()));
         return load(meetingId);
+    }
+
+    private static String outcomeLabel(MeetingOutcome o) {
+        return switch (o) {
+            case COMPLETED_QUALIFIED -> "Done, moving ahead";
+            case COMPLETED_FOLLOW_UP -> "Done, needs follow-up";
+            case COMPLETED_NOT_INTERESTED -> "Done, not interested";
+            case NO_SHOW -> "No-show";
+            case RESCHEDULED -> "Rescheduled";
+            case DISQUALIFIED -> "Disqualified";
+        };
     }
 
     public record RescheduleRequest(Instant scheduledStart, Instant scheduledEnd, String meetingLink) {}
