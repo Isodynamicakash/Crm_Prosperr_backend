@@ -76,6 +76,8 @@ public class OpportunityService {
         out.put("stagnationReasonRequired", stagnation.reasonRequired(a.sizeBucket(), o.stage(), o.stageEnteredAt(), days,
                 Instant.now(clock), o.stagnationReasonId() != null));
         out.put("checklist", checklist(id));
+        out.put("commercials", commercials(id));
+        out.put("canEditCommercials", actor.userId().equals(a.aeOwnerId()));
         out.put("blockedBy", stages.blockedReason(completedMeetings(o.accountId()), exitDone(id, "L1"), exitDone(id, "L2")));
         out.put("temperatureHistory", jdbc.queryForList("""
                 SELECT th.from_value AS "from", th.to_value AS "to", th.changed_at AS "changedAt", u.full_name AS "changedBy"
@@ -119,7 +121,60 @@ public class OpportunityService {
             accounts.setNextStep(o.accountId(), u.nextStep() != null ? u.nextStep() : o.nextStep(),
                     u.nextStepDue() != null ? u.nextStepDue() : o.nextStepDue());
         }
+        if (u.licenseCount() != null) recalcMrr(id);
         return load(id);
+    }
+
+    // ------------------------------------------------------------------ deal commercials (assigned AE only)
+
+    /** Implementation cost, cost per licence, RM cost and upsell products (REIMBURSEMENT, PAYROLL or BOTH). */
+    public record Commercials(BigDecimal implementationCost, BigDecimal costPerLicense, BigDecimal rmCost, String upsellProducts) {}
+
+    private static final Set<String> UPSELL = Set.of("REIMBURSEMENT", "PAYROLL", "BOTH");
+
+    Map<String, Object> commercials(UUID id) {
+        return jdbc.queryForMap("""
+                SELECT implementation_cost AS "implementationCost", cost_per_license AS "costPerLicense", rm_cost AS "rmCost",
+                       upsell_products AS "upsellProducts"
+                  FROM crm.opportunity WHERE id = :id""", Map.of("id", id));
+    }
+
+    /**
+     * Only the AE the account is assigned to can change these. Every value is replaced (empty clears it). With a cost per
+     * licence and a licence count, expected MRR becomes cost per licence x licences.
+     */
+    @Transactional
+    public Map<String, Object> updateCommercials(UUID id, Commercials c, Actor actor) {
+        Opp o = load(id);
+        AccountView a = accounts.get(o.accountId());
+        if (a.aeOwnerId() == null || !a.aeOwnerId().equals(actor.userId())) {
+            throw new com.prosperr.crm.shared.web.ForbiddenException("Only the AE assigned to this account can change the deal costs");
+        }
+        for (BigDecimal v : Arrays.asList(c.implementationCost(), c.costPerLicense(), c.rmCost())) {
+            if (v != null && v.signum() < 0) throw new DomainException("INVALID_AMOUNT", "Amounts can't be negative");
+        }
+        String upsell = c.upsellProducts() == null || c.upsellProducts().isBlank() ? null : c.upsellProducts().trim().toUpperCase(Locale.ROOT);
+        if (upsell != null && !UPSELL.contains(upsell)) throw new DomainException("INVALID_UPSELL", "Upsell is Reimbursement, Payroll or both");
+        Map<String, Object> before = commercials(id);
+        jdbc.update("""
+                UPDATE crm.opportunity SET implementation_cost = :ic, cost_per_license = :cpl, rm_cost = :rm, upsell_products = :up,
+                  version = version + 1 WHERE id = :id""",
+                new MapSqlParameterSource().addValue("ic", c.implementationCost()).addValue("cpl", c.costPerLicense())
+                        .addValue("rm", c.rmCost()).addValue("up", upsell).addValue("id", id));
+        Map<String, Object> after = commercials(id);
+        for (String k : after.keySet()) {
+            if (!Objects.equals(String.valueOf(before.get(k)), String.valueOf(after.get(k)))) {
+                audit.change("opportunity", id, k, before.get(k), after.get(k), actor.userId());
+            }
+        }
+        recalcMrr(id);
+        return Map.of("opportunity", load(id), "commercials", after);
+    }
+
+    private void recalcMrr(UUID id) {
+        jdbc.update("""
+                UPDATE crm.opportunity SET expected_mrr = round(cost_per_license * license_count, 2)
+                 WHERE id = :id AND cost_per_license IS NOT NULL AND license_count IS NOT NULL""", Map.of("id", id));
     }
 
     public record StageMove(LifecycleStage target, UUID lostReasonId, String note) {}
