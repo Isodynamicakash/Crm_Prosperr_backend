@@ -400,11 +400,37 @@ public class SqlService {
      * The L1 was rescheduled or turned out not to be an SQL: the AE sends the account back so the BDR can rebook the L1,
      * resubmit the SQL or move it to inactive. Not possible once the deal reached L2.
      */
+    /** Active BDRs the AE can send this account back to; the one who sourced it is marked and listed first. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> returnTargets(UUID accountId, Actor actor) {
+        guard.require(actor, Action.UPDATE_OPPORTUNITY, accountId);
+        return jdbc.queryForList("""
+                SELECT u.id, u.full_name AS "name",
+                       u.id = (SELECT submitted_by FROM crm.sql_submission WHERE account_id = :a AND submitted_at IS NOT NULL
+                                ORDER BY submitted_at DESC LIMIT 1) AS "sourcer"
+                  FROM crm.app_user u
+                 WHERE u.is_active AND (u.role = 'BDR' OR 'BDR' = ANY (u.extra_roles))
+                 ORDER BY 3 DESC NULLS LAST, u.full_name""", Map.of("a", accountId));
+    }
+
     @Transactional
-    public void returnToBdr(UUID accountId, String reason, Actor actor) {
+    public void returnToBdr(UUID accountId, String reason, Actor actor) { returnToBdr(accountId, reason, null, actor); }
+
+    /**
+     * Sends the account back to a BDR: the one who submitted the SQL, or any other active BDR the AE picks (for example
+     * when the original BDR has left). The picked BDR joins the account team and takes over its contacts.
+     */
+    @Transactional
+    public void returnToBdr(UUID accountId, String reason, UUID toBdrId, Actor actor) {
         guard.require(actor, Action.UPDATE_OPPORTUNITY, accountId);
         if (reason == null || reason.isBlank()) throw new DomainException("RETURN_REASON_REQUIRED", "Say why it's going back to the BDR");
         String why = reason.trim();
+        if (toBdrId != null) {
+            Boolean ok = jdbc.queryForList("""
+                    SELECT u.is_active AND (u.role = 'BDR' OR 'BDR' = ANY (u.extra_roles)) FROM crm.app_user u WHERE u.id = :u""",
+                    Map.of("u", toBdrId), Boolean.class).stream().findFirst().orElse(false);
+            if (!Boolean.TRUE.equals(ok)) throw new DomainException("BAD_BDR", "Pick an active BDR to send this back to");
+        }
         pipeline.returnOpportunity(accountId, "Returned to BDR: " + why, actor.userId());
         accounts.setAeOwner(accountId, null);
         accounts.leavePipeline(accountId);
@@ -412,9 +438,18 @@ public class SqlService {
                 "SELECT id, submitted_by AS bdr, qualifying_stakeholder_id AS stakeholder FROM crm.sql_submission"
                         + " WHERE account_id = :a AND submitted_at IS NOT NULL ORDER BY submitted_at DESC LIMIT 1",
                 Map.of("a", accountId));
-        if (last.isEmpty()) return;
+        UUID original = last.isEmpty() ? null : (UUID) last.get(0).get("bdr");
+        UUID bdr = toBdrId != null ? toBdrId : original;
+        if (bdr == null) return;
+        if (original != null && !bdr.equals(original)) handTo(accountId, original, bdr, actor);
+        else if (original == null) handTo(accountId, null, bdr, actor);
+        if (last.isEmpty()) {
+            tasks.create(new TaskApi.NewTask(accountId, null, null, null, TaskType.RESCHEDULE_MEETING,
+                    "Sent to you by the AE: " + why + " — rebook the L1, submit the SQL, or move to inactive", Instant.now(clock),
+                    bdr, TaskSource.SYSTEM, null, actor.userId()));
+            return;
+        }
         UUID sqlId = (UUID) last.get(0).get("id");
-        UUID bdr = (UUID) last.get(0).get("bdr");
         jdbc.update("UPDATE crm.sql_submission SET status = 'RETURNED_TO_BDR', rejection_note = :n, validated_by = :by,"
                         + " validated_at = :now, version = version + 1 WHERE id = :id",
                 new MapSqlParameterSource().addValue("n", why).addValue("by", actor.userId())
@@ -424,6 +459,18 @@ public class SqlService {
         tasks.create(new TaskApi.NewTask(accountId, (UUID) last.get(0).get("stakeholder"), null, null, TaskType.RESCHEDULE_MEETING,
                 "Returned by AE: " + why + " — rebook the L1, resubmit the SQL, or move to inactive", Instant.now(clock),
                 bdr, TaskSource.SYSTEM, null, actor.userId()));
+    }
+
+    /** The picked BDR joins the account team and takes over the previous BDR's contacts and open tasks on it. */
+    private void handTo(UUID accountId, UUID fromBdr, UUID toBdr, Actor actor) {
+        MapSqlParameterSource p = new MapSqlParameterSource().addValue("a", accountId).addValue("from", fromBdr).addValue("to", toBdr);
+        jdbc.update("""
+                INSERT INTO crm.account_bdr (account_id, bdr_id, role) VALUES (:a, :to, 'CONTRIBUTOR')
+                ON CONFLICT (account_id, bdr_id) DO NOTHING""", p);
+        if (fromBdr == null) return;
+        jdbc.update("UPDATE crm.stakeholder SET bdr_owner_id = :to WHERE account_id = :a AND bdr_owner_id = :from", p);
+        jdbc.update("UPDATE crm.task SET assignee_id = :to WHERE account_id = :a AND assignee_id = :from AND status = 'OPEN'", p);
+        audit.record("account", accountId, AuditApi.Action.UPDATE, "bdr", fromBdr.toString(), toBdr.toString(), actor.userId());
     }
 
     // ------------------------------------------------------------------ BRD SQL statuses follow the L1 meeting
