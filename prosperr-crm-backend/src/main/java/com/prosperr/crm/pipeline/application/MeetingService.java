@@ -70,10 +70,7 @@ public class MeetingService implements PipelineApi {
     public UUID bookMeeting(BookMeeting c) {
         rules.checkCombined(c.level(), c.alsoCompletesL2());
         if (c.scheduledStart() == null) throw new DomainException("TIME_REQUIRED", "Meeting date and time are required");
-        // A new booking must be in the future (5 minutes of slack for clock drift between browser and server).
-        if (c.scheduledStart().isBefore(Instant.now(clock).minus(java.time.Duration.ofMinutes(5)))) {
-            throw new DomainException("TIME_IN_PAST", "Meeting time is in the past. Pick a future date and time");
-        }
+        // Past dates are allowed: teams log meetings that already happened (then record the outcome straight away).
         if (c.scheduledEnd() != null && !c.scheduledEnd().isAfter(c.scheduledStart())) {
             throw new DomainException("END_BEFORE_START", "Meeting end must be after the start");
         }
